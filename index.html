@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>OCR Marcador - Profesional</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+
+<style>
+  :root{
+    --bg:#0b0e14;
+    --panel:#0f1218;
+    --accent:#ff8b3d;
+    --muted:#aeb6c1;
+    --neon: rgba(255,139,61,0.18);
+  }
+  html,body{height:100%;margin:0;background:linear-gradient(180deg,#07120a 0%,#091a0d 100%);font-family:Inter,system-ui,Arial,sans-serif;color:#e7eef1}
+  .container{max-width:920px;margin:12px auto;padding:12px}
+  header{display:flex;justify-content:center;align-items:center;flex-direction:column}
+  h1{margin:18px 0 6px;font-size:26px;color:var(--accent);text-shadow:0 6px 18px rgba(0,0,0,0.6)}
+  .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(0,0,0,0.12));border-radius:18px;padding:14px;box-shadow:0 10px 30px rgba(0,0,0,0.6);border:1px solid rgba(255,139,61,0.06)}
+  /* video frame */
+  .viewer{position:relative;border-radius:16px;overflow:hidden;border:4px solid rgba(255,139,61,0.12);box-shadow:0 10px 40px rgba(0,0,0,0.6);background:#000}
+  video { width:100%; height:auto; display:block; transform-origin:center center; -webkit-transform-origin:center center; }
+  /* decorative corners */
+  .corner { position:absolute; border:3px solid var(--accent); width:28px; height:28px; border-radius:6px; opacity:0.9; }
+  .corner.tl{left:12px;top:12px;border-right:none;border-bottom:none}
+  .corner.tr{right:12px;top:12px;border-left:none;border-bottom:none}
+  .corner.bl{left:12px;bottom:12px;border-right:none;border-top:none}
+  .corner.br{right:12px;bottom:12px;border-left:none;border-top:none}
+  /* panel live */
+  .scorebar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px;margin-top:14px;border-radius:12px;background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(0,0,0,0.18));border:1px solid rgba(255,139,61,0.06)}
+  .team {flex:1; text-align:center}
+  .team .name{font-size:14px;color:var(--muted);font-weight:600}
+  .team .goals{font-size:44px;font-weight:800;color:#fff;padding:8px 14px;border-radius:10px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(0,0,0,0.3));box-shadow: inset 0 -6px 16px rgba(0,0,0,0.6)}
+  .clock{flex:0 0 220px;text-align:center}
+  .clock .time{font-size:36px;font-weight:800;color:var(--accent);background:#081014;padding:8px 14px;border-radius:12px;border:2px solid rgba(255,139,61,0.14)}
+  /* controls / inputs */
+  .controls{display:flex;justify-content:center;gap:14px;margin-top:12px;align-items:center;flex-wrap:wrap}
+  .controls input[type=text]{padding:8px 12px;border-radius:10px;border:1px solid rgba(255,139,61,0.06);background:#0b0f14;color:#fff;width:160px;text-align:center}
+  .btn{padding:10px 14px;border-radius:10px;border:none;background:var(--accent);color:#111;font-weight:700;cursor:pointer}
+  /* slider */
+  .zoom-row{margin-top:12px;text-align:center}
+  .zoom-row input[type=range]{width:85%;accent-color:var(--accent)}
+  .output{margin-top:10px;background:transparent;color:var(--muted);text-align:center}
+  /* crop overlay */
+  #cropOverlay{position:absolute;pointer-events:none;border:2px dashed rgba(255,234,0,0.85);display:none;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,0.5)}
+  /* small responsive */
+  @media(max-width:520px){
+    .clock{flex-basis:150px}
+    .team .goals{font-size:34px}
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>OCR SCOREBOARD LIVE</h1>
+    <div style="width:92%;max-width:920px" class="card">
+      <!-- VIDEO / VIEWER -->
+      <div class="viewer" id="viewer">
+        <div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div>
+        <video id="video" autoplay muted playsinline webkit-playsinline></video>
+        <div id="cropOverlay"></div>
+      </div>
+
+      <!-- LIVE PANEL -->
+      <div class="scorebar" role="status" aria-live="polite">
+        <div class="team">
+          <div class="name" id="displayLocalName">Local</div>
+          <div class="goals" id="displayLocal">0</div>
+        </div>
+        <div class="clock">
+          <div class="name" style="font-size:13px;color:var(--muted)">Tiempo</div>
+          <div class="time" id="displayTime">00:00</div>
+        </div>
+        <div class="team">
+          <div class="name" id="displayVisitName">Visitante</div>
+          <div class="goals" id="displayVisit">0</div>
+        </div>
+      </div>
+
+      <!-- controls -->
+      <div class="controls" style="margin-top:14px">
+        <input id="teamLocal" type="text" placeholder="Nombre LOCAL (Overlays.uno)">
+        <input id="teamVisit" type="text" placeholder="Nombre VISITANTE (Overlays.uno)">
+        <button id="startCrop" class="btn">Seleccionar área</button>
+        <button id="clearCrop" class="btn" style="background:#444;color:#fff">Borrar área</button>
+      </div>
+
+      <div class="zoom-row">
+        <div style="font-weight:700;color:var(--muted);margin-bottom:8px">Zoom</div>
+        <input id="zoomSlider" type="range" min="1" max="3.5" step="0.05" value="1">
+      </div>
+
+      <div class="output" id="output">Detectando...</div>
+    </div>
+  </header>
+</div>
+
+<!-- hidden canvas for OCR -->
+<canvas id="canvas" style="display:none"></canvas>
+
+<!-- tesseract -->
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@4/dist/tesseract.min.js"></script>
+
+<script>
+/* ====== ELEMENTS ====== */
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const output = document.getElementById('output');
+
+const displayLocal = document.getElementById('displayLocal');
+const displayVisit = document.getElementById('displayVisit');
+const displayTime = document.getElementById('displayTime');
+
+const teamLocalInput = document.getElementById('teamLocal');
+const teamVisitInput = document.getElementById('teamVisit');
+const displayLocalName = document.getElementById('displayLocalName');
+const displayVisitName = document.getElementById('displayVisitName');
+
+const zoomSlider = document.getElementById('zoomSlider');
+const cropOverlay = document.getElementById('cropOverlay');
+const viewer = document.getElementById('viewer');
+
+/* ====== LOAD NAMES FROM storage ====== */
+teamLocalInput.value = localStorage.getItem('teamLocal') || '';
+teamVisitInput.value = localStorage.getItem('teamVisit') || '';
+displayLocalName.textContent = teamLocalInput.value || 'Local';
+displayVisitName.textContent = teamVisitInput.value || 'Visitante';
+teamLocalInput.addEventListener('input', () => { localStorage.setItem('teamLocal', teamLocalInput.value); displayLocalName.textContent = teamLocalInput.value || 'Local'; });
+teamVisitInput.addEventListener('input', () => { localStorage.setItem('teamVisit', teamVisitInput.value); displayVisitName.textContent = teamVisitInput.value || 'Visitante'; });
+
+/* ====== CAMERA START/STOP ROBUST - Android friendly ====== */
+let currentStream = null;
+let cameraRetryTimeout = null;
+
+async function stopCamera(){
+  try{
+    if (cameraRetryTimeout){ clearTimeout(cameraRetryTimeout); cameraRetryTimeout = null; }
+    if (currentStream){
+      currentStream.getTracks().forEach(t=>{ try{ t.stop(); }catch(e){} });
+      currentStream = null;
+    }
+    if (video){
+      video.srcObject = null;
+      try{ await video.pause(); } catch(e){}
+    }
+    console.log('stopCamera done');
+  }catch(e){ console.warn('stopCamera err', e); }
+}
+
+async function startCamera(retry=true){
+  await stopCamera();
+  const constraints = {
+    video: { facingMode:{ ideal: "environment" }, width:{ ideal:1280 }, height:{ ideal:720 } },
+    audio: false
+  };
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    currentStream = stream;
+    video.srcObject = stream;
+    try{ await video.play(); } catch(e){ console.warn('video.play failed', e); }
+    console.log('camera started (env)');
+    stream.getVideoTracks().forEach(track=>{
+      track.addEventListener('ended', ()=>{ if(retry) cameraRetryTimeout = setTimeout(()=>startCamera(true),500); });
+    });
+    return;
+  }catch(err1){
+    console.warn('env failed', err1);
+  }
+  try{
+    const stream2 = await navigator.mediaDevices.getUserMedia({ video:true, audio:false });
+    currentStream = stream2;
+    video.srcObject = stream2;
+    try{ await video.play(); } catch(e){ console.warn('video.play fallback failed', e); }
+    console.log('camera started (fallback)');
+    stream2.getVideoTracks().forEach(track=>{
+      track.addEventListener('ended', ()=>{ if(retry) cameraRetryTimeout = setTimeout(()=>startCamera(true),500); });
+    });
+    return;
+  }catch(err2){
+    console.error('no camera', err2);
+    output.textContent = 'Error: no se pudo abrir la cámara. Comprueba permisos y HTTPS.';
+    if(retry) cameraRetryTimeout = setTimeout(()=>startCamera(true),1500);
+  }
+}
+
+/* visibility handling */
+window.addEventListener('pagehide', ()=>stopCamera());
+window.addEventListener('beforeunload', ()=>stopCamera());
+document.addEventListener('visibilitychange', ()=>{
+  if(document.visibilityState==='hidden') stopCamera();
+  else setTimeout(()=>startCamera(true),300);
+});
+window.addEventListener('focus', ()=>{ if(!currentStream) startCamera(true); });
+
+startCamera(true);
+
+/* ====== CROP SELECTION (touch and mouse) ====== */
+let selecting = false;
+let startX=0, startY=0;
+let crop = JSON.parse(localStorage.getItem('cropArea') || 'null') || null;
+
+function pageToVideoCoords(clientX, clientY){
+  const rect = video.getBoundingClientRect();
+  const x = (clientX - rect.left) / rect.width;
+  const y = (clientY - rect.top) / rect.height;
+  return { x: Math.max(0,Math.min(1,x)), y: Math.max(0,Math.min(1,y)) };
+}
+
+document.getElementById('startCrop').addEventListener('click', ()=>{
+  selecting = true;
+  document.getElementById('startCrop').textContent = 'Toca y arrastra';
+  cropOverlay.style.display = 'none';
+});
+document.getElementById('clearCrop').addEventListener('click', ()=>{
+  localStorage.removeItem('cropArea'); crop = null; cropOverlay.style.display='none';
+  alert('Área borrada');
+});
+
+function drawOverlayFromCrop(){
+  if(!crop) return cropOverlay.style.display='none';
+  const rect = video.getBoundingClientRect();
+  cropOverlay.style.left = `${rect.left + crop.x * rect.width}px`;
+  cropOverlay.style.top = `${rect.top + crop.y * rect.height}px`;
+  cropOverlay.style.width = `${crop.w * rect.width}px`;
+  cropOverlay.style.height = `${crop.h * rect.height}px`;
+  cropOverlay.style.display = 'block';
+}
+
+/* pointer handlers */
+function onPointerDown(e){
+  if(!selecting) return;
+  const p = e.touches ? e.touches[0] : e;
+  const coords = pageToVideoCoords(p.clientX,p.clientY);
+  startX = coords.x; startY = coords.y;
+  cropOverlay.style.display='block';
+  cropOverlay.style.left = `${p.clientX}px`;
+  cropOverlay.style.top = `${p.clientY}px`;
+  cropOverlay.style.width = '0px';
+  cropOverlay.style.height = '0px';
+}
+function onPointerMove(e){
+  if(!selecting) return;
+  const p = e.touches ? e.touches[0] : e;
+  const rect = video.getBoundingClientRect();
+  const curX = Math.max(rect.left, Math.min(rect.right, p.clientX));
+  const curY = Math.max(rect.top, Math.min(rect.bottom, p.clientY));
+  const left = Math.min(startX * rect.width + rect.left, curX);
+  const top = Math.min(startY * rect.height + rect.top, curY);
+  const width = Math.abs(curX - (startX * rect.width + rect.left));
+  const height = Math.abs(curY - (startY * rect.height + rect.top));
+  cropOverlay.style.left = `${left}px`;
+  cropOverlay.style.top = `${top}px`;
+  cropOverlay.style.width = `${width}px`;
+  cropOverlay.style.height = `${height}px`;
+}
+function onPointerUp(e){
+  if(!selecting) return;
+  selecting = false;
+  document.getElementById('startCrop').textContent = 'Seleccionar área';
+  const rect = video.getBoundingClientRect();
+  const overlayRect = cropOverlay.getBoundingClientRect();
+  const x = (overlayRect.left - rect.left) / rect.width;
+  const y = (overlayRect.top - rect.top) / rect.height;
+  const w = overlayRect.width / rect.width;
+  const h = overlayRect.height / rect.height;
+  crop = { x: Math.max(0,x), y: Math.max(0,y), w: Math.max(0,w), h: Math.max(0,h) };
+  localStorage.setItem('cropArea', JSON.stringify(crop));
+  drawOverlayFromCrop();
+  alert('Área guardada');
+}
+
+video.addEventListener('mousedown', onPointerDown);
+window.addEventListener('mousemove', onPointerMove);
+window.addEventListener('mouseup', onPointerUp);
+video.addEventListener('touchstart', onPointerDown, {passive:false});
+window.addEventListener('touchmove', onPointerMove, {passive:false});
+window.addEventListener('touchend', onPointerUp);
+
+window.addEventListener('load', ()=>{ drawOverlayFromCrop(); });
+
+/* ====== ZOOM: slider + pinch ====== */
+zoomSlider.addEventListener('input', ()=>{ video.style.transform = `scale(${zoomSlider.value})`; });
+let initialDistance = 0; let currentZoom = 1;
+function twoDist(t){ const dx = t[0].clientX - t[1].clientX; const dy = t[0].clientY - t[1].clientY; return Math.sqrt(dx*dx+dy*dy); }
+video.addEventListener('touchstart', e=>{ if(e.touches.length===2) initialDistance = twoDist(e.touches); });
+video.addEventListener('touchmove', e=>{ if(e.touches.length===2){ e.preventDefault(); const d = twoDist(e.touches); let s = d/initialDistance; currentZoom = Math.min(3.5, Math.max(1, s)); video.style.transform=`scale(${currentZoom})`; zoomSlider.value = currentZoom; } }, {passive:false});
+
+/* ====== OCR LOOP (fast) ====== */
+let ocrBusy=false;
+const OVERLAY_ID = "0ZHUqq1I3eNTp6yGeC4ZFz";
+const OVERLAY_URL = `https://app.overlays.uno/api/control/${OVERLAY_ID}`;
+
+async function detect(){
+  if(ocrBusy) { requestAnimationFrame(detect); return; }
+  if(!video.videoWidth || !video.videoHeight) { requestAnimationFrame(detect); return; }
+  ocrBusy = true;
+
+  // compute crop area in pixels (if none, use center small box)
+  const vw = video.videoWidth, vh = video.videoHeight;
+  let sx, sy, sw, sh;
+  if(crop){
+    sx = Math.floor(crop.x * vw); sy = Math.floor(crop.y * vh);
+    sw = Math.floor(crop.w * vw); sh = Math.floor(crop.h * vh);
+  } else {
+    // default: central area (reduce to speed)
+    sw = Math.floor(vw * 0.6); sh = Math.floor(vh * 0.35);
+    sx = Math.floor((vw - sw)/2); sy = Math.floor((vh - sh)/2);
+  }
+
+  // scale down for speed
+  const scale = 0.6;
+  canvas.width = Math.max(80, Math.floor(sw * scale));
+  canvas.height = Math.max(40, Math.floor(sh * scale));
+  try {
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  } catch(e){
+    ocrBusy=false; return requestAnimationFrame(detect);
+  }
+
+  // Tesseract OCR - whitelist digits & colon
+  const { data: { text } } = await Tesseract.recognize(canvas, 'eng', { tessedit_char_whitelist: '0123456789:' });
+
+  output.textContent = 'Detectado: ' + text.replace(/\s+/g,' ');
+  // extract time MM:SS
+  let time = null, localGoals = null, visitGoals = null;
+  const timeMatch = text.match(/(\d{1,2}:\d{2})/);
+  if(timeMatch) time = timeMatch[1];
+
+  // extract goals pattern e.g. "02 00" or "2 0" or "02 - 00"
+  const goalsMatch = text.match(/(\d{1,2})\D+(\d{1,2})/);
+  if(goalsMatch){
+    localGoals = parseInt(goalsMatch[1]);
+    visitGoals = parseInt(goalsMatch[2]);
+    // safety checks
+    if(localGoals < 0 || localGoals > 99) localGoals = null;
+    if(visitGoals < 0 || visitGoals > 99) visitGoals = null;
+  }
+
+  // small cleaning: if time looks like 800 -> 08:00
+  if(!time){
+    const possible = text.match(/(\d{3,4})/);
+    if(possible){
+      let s = possible[1];
+      if(s.length===3) s = '0' + s;
+      time = s.slice(0,2) + ':' + s.slice(2);
+    }
+  }
+
+  // update UI
+  if(localGoals !== null) displayLocal.textContent = localGoals;
+  if(visitGoals !== null) displayVisit.textContent = visitGoals;
+  if(time) displayTime.textContent = time;
+
+  // prepare payload using team names from storage (if set)
+  const localName = localStorage.getItem('teamLocal') || 'Local';
+  const visitName = localStorage.getItem('teamVisit') || 'Visitante';
+  const payload = {};
+  if(localGoals !== null) payload[localName] = localGoals;
+  if(visitGoals !== null) payload[visitName] = visitGoals;
+  if(time) payload['clock'] = time;
+
+  // send to overlays.uno (non-blocking)
+  if(Object.keys(payload).length>0){
+    fetch(OVERLAY_URL, { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(payload) })
+      .catch(()=>{/* ignore network errors */});
+  }
+
+  ocrBusy=false;
+  requestAnimationFrame(detect);
+}
+
+video.addEventListener('playing', ()=>{ requestAnimationFrame(detect); });
+
+/* ====== small helpers ====== */
+// show saved crop overlay on load
+setTimeout(drawOverlayFromCrop, 600);
+
+</script>
+</body>
+</html>
